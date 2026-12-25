@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stencil Maker</title>
+<meta name="claude:search" content="A browser tool that traces a picture or text into laser-cut outlines and automatically adds bridges so every part stays connected in one piece. Makes spray-paint stencils in one to four colour layers, or cut-out silhouettes, with manual bridge and brush editing, a painted preview, and SVG or DXF export in mm. Styled as a green-phosphor terminal, black and green monospace. Also known as a stencil generator, image to vector tracer or laser cut converter.">
+<style>
+/* VOICE: the green-phosphor terminal of the Slice Maker, Vase Mode Generator and Spiral Ornament Maker.
+   PICTURE: the finished sheet, glowing green, its bridges lit white.
+   LAYOUT: controls column left, stage right; stacked below 860px. */
+:root{color-scheme:dark;--bg:#000;--panel:#010801;--line:#0d4a1c;--ink:#39ff6a;--mute:#22b04a;--acc:#39ff6a;--dim:#03170a;--glow:0 0 6px rgba(57,255,106,.45)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono","Courier New",monospace;overflow-x:clip;text-shadow:var(--glow)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9;background:repeating-linear-gradient(to bottom,rgba(0,0,0,0) 0 2px,rgba(0,0,0,.22) 2px 3px)}
+.stage{position:relative;z-index:10}   /* the preview sits above the scanlines, so it shows without stripes */
+h1,h2{font-family:inherit;font-weight:700;margin:0}
+::selection{background:var(--acc);color:#000}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.top{padding:22px max(4vw,16px) 6px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline}
+.top h1{font-size:clamp(22px,2.8vw,32px);line-height:1.1;letter-spacing:.02em}
+.top h1::before{content:"> ";color:var(--mute)}
+.cursor{display:inline-block;width:.6em;height:1em;margin-left:.15em;vertical-align:-.12em;background:var(--ink);box-shadow:var(--glow);animation:blink 1.06s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.ver{font-size:13px;color:var(--mute)}
+.app{display:grid;grid-template-columns:350px minmax(0,1fr);gap:20px;padding:14px max(4vw,16px) 40px;max-width:1500px}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}.stagecol{order:-1}}
+.panel{background:var(--panel);border:1px solid var(--line);padding:16px}
+.ctl{display:grid;gap:18px;align-content:start}
+.grp h2,.sheethead h2{font-size:13px;margin-bottom:8px;text-transform:uppercase;letter-spacing:.08em}
+.grp h2::before,.sheethead h2::before{content:"## ";color:var(--mute)}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button,.btn{font:inherit;font-size:13px;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:0;padding:8px 11px;min-height:38px;cursor:pointer;text-shadow:inherit}
+.seg button:hover,.btn:hover{border-color:var(--ink)}
+.seg button[aria-pressed=true],.btn[aria-pressed=true]{background:var(--acc);color:#000;border-color:var(--acc);font-weight:700;text-shadow:none;box-shadow:var(--glow)}
+.btn:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible,label:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:grid;grid-template-columns:7.2em minmax(0,1fr) 4.6em;gap:8px;align-items:center;margin:5px 0;color:var(--mute)}
+.row output{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.chk{display:flex;gap:8px;align-items:center;color:var(--mute);margin:6px 0}
+.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.note{font-size:13px;color:var(--mute);margin:6px 0 0}
+.hide{display:none!important}
+.drop{display:block;border:1px dashed var(--line);padding:12px;text-align:center;cursor:pointer;margin-bottom:8px}
+.drop:hover,.drop.over{border-color:var(--ink);background:var(--dim)}
+.drop b{font-weight:700}
+.warn{color:var(--ink);font-weight:700}
+.warn::before{content:"!! "}
+/* stage */
+.stage{position:relative;background:#000;border:1px solid var(--line);aspect-ratio:4/3;max-height:70vh;width:100%;overflow:hidden}
+@media(max-width:600px){.stage{aspect-ratio:1/1}}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.legend{position:absolute;right:14px;top:10px;font-size:13px;color:var(--mute);pointer-events:none}
+.bar{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;padding:12px 0}
+.rand{border-color:var(--acc)}
+.asm{grid-template-columns:auto minmax(0,1fr) 13em;margin:0 0 10px}
+.asm output{text-align:left}
+.dl{background:var(--acc);color:#000;border-color:var(--acc);font-weight:700;padding:10px 18px;text-shadow:none;box-shadow:var(--glow)}
+.dl::before{content:"[ "}.dl::after{content:" ]"}
+.stats{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums;line-height:1.7}
+.stats b{color:var(--ink);font-weight:400}
+.stage{aspect-ratio:auto;height:min(72vh,820px)}
+@media(max-width:600px){.stage{aspect-ratio:auto;height:92vw}}
+.legend{left:14px;right:auto}
+.busy{position:absolute;right:14px;top:10px;font-size:13px;pointer-events:none}
+.zoom{position:absolute;right:10px;bottom:10px;display:flex;gap:6px}.zoom .btn{background:#000;min-width:44px}
+input[type=text],select{font:inherit;font-size:16px;width:100%;background:#000;color:var(--ink);border:1px solid var(--line);padding:8px;min-height:40px;border-radius:0}
+input[type=color]{width:44px;height:38px;padding:2px;background:#000;border:1px solid var(--line);cursor:pointer}
+.cols{display:flex;flex-wrap:wrap;gap:8px 14px}.cols label{display:flex;gap:6px;align-items:center;color:var(--mute);font-size:13px}
+.tools{padding-bottom:0}.ok::before{content:"OK "}.ok{color:var(--ink);font-weight:700}
+.sp{flex:1}
+</style>
+</head>
+<body>
+<header class="top"><h1>stencil_maker<span class="cursor" aria-hidden="true"></span></h1><span class="ver" id="ver"></span></header>
+<main class="app">
+<section class="panel ctl" aria-label="Settings">
+  <div class="grp"><h2>Picture</h2>
+    <label class="drop" id="drop" tabindex="0"><input type="file" id="file" accept="image/*" hidden><b>[ Open picture ]</b><br><span class="note" id="fname">or drop or paste one here</span></label>
+    <div class="seg" id="demo"></div>
+    <div id="textrow" style="margin-top:8px"><input type="text" id="text" maxlength="60" aria-label="Text for the stencil"></div>
+  </div>
+  <div class="grp"><h2>Make</h2>
+    <div class="seg" id="mode"></div>
+    <p class="note" id="modehint"></p>
+    <label class="chk" data-show="cutout"><input type="checkbox" id="frame"> Frame around it</label>
+    <div class="row" data-show="stencil"><span>Layers</span><input type="range" data-k="layers" min="1" max="4" step="1" aria-label="Colour layers"><output></output></div>
+    <div class="cols" id="cols" data-show="stencil"></div>
+  </div>
+  <div class="grp"><h2>Trace</h2>
+    <div class="row"><span>Threshold</span><input type="range" data-k="thr" min="5" max="250" step="1" aria-label="Threshold"><output></output></div>
+    <div class="row"><span>Detail</span><input type="range" data-k="detail" min="0" max="100" step="5" data-u="%" aria-label="Local detail"><output></output></div>
+    <div class="row"><span>Smooth</span><input type="range" data-k="smooth" min="0" max="8" step="0.5" data-u="off0" aria-label="Smooth"><output></output></div>
+    <div class="row"><span>Drop specks</span><input type="range" data-k="speck" min="0" max="15" step="0.5" data-u="off" aria-label="Drop specks smaller than"><output></output></div>
+    <div class="seg"><button class="btn" id="auto">Auto threshold</button><button class="btn" id="invert" aria-pressed="false">Invert</button></div>
+  </div>
+  <div class="grp"><h2>Bridges</h2>
+    <div class="row"><span>Width</span><input type="range" data-k="bridge" min="0.5" max="12" step="0.25" data-u="mm" aria-label="Bridge width"><output></output></div>
+    <div class="row"><span>Per part</span><input type="range" data-k="supports" min="1" max="6" step="1" aria-label="Bridges per loose part"><output></output></div>
+    <div class="row"><span>Thinnest</span><input type="range" data-k="minw" min="0.3" max="8" step="0.1" data-u="mm" aria-label="Thinnest material"><output></output></div>
+    <div class="seg" id="style"></div>
+    <p class="note" id="stylehint"></p>
+  </div>
+  <div class="grp"><h2>Size</h2>
+    <div class="row"><span>Width</span><input type="range" data-k="width" min="30" max="1200" step="5" data-u="mm" aria-label="Picture width"><output></output></div>
+    <div class="row" id="marginrow"><span>Border</span><input type="range" data-k="margin" min="3" max="100" step="1" data-u="mm" aria-label="Border"><output></output></div>
+    <div class="row"><span>Kerf</span><input type="range" data-k="kerf" min="0" max="0.5" step="0.01" data-u="mm2" aria-label="Kerf"><output></output></div>
+    <label class="chk" data-show="stencil"><input type="checkbox" id="reg"> Alignment holes in three corners</label>
+    <p class="note" id="dims"></p>
+  </div>
+</section>
+<section class="stagecol">
+  <div class="bar tools" style="padding-top:0;padding-bottom:10px">
+    <div class="seg" id="view"></div><span class="sp"></span><div class="seg" id="layer"></div>
+  </div>
+  <div class="stage" id="stage"><canvas id="cv"></canvas><span class="legend" id="legend"></span><span class="busy" id="busy"></span>
+    <div class="zoom"><button class="btn" id="zout" aria-label="Zoom out">-</button><button class="btn" id="zfit">Fit</button><button class="btn" id="zin" aria-label="Zoom in">+</button></div></div>
+  <div class="bar tools">
+    <div class="seg" id="tool"></div>
+    <button class="btn" id="undo" disabled>Undo</button><button class="btn" id="clear" disabled>Clear edits</button>
+  </div>
+  <p class="note" id="toolhint"></p>
+  <div class="row" id="brushrow" style="max-width:420px"><span>Brush</span><input type="range" data-k="brush" min="0.5" max="30" step="0.5" data-u="mm" aria-label="Brush size"><output></output></div>
+  <div class="bar">
+    <div class="stats" id="stats" aria-live="polite"></div><span class="sp"></span>
+    <button class="btn" id="dlall">All layers SVG</button>
+    <button class="btn" id="dxf">DXF</button>
+    <button class="btn dl" id="svg">Download SVG</button>
+  </div>
+  <div class="stats" id="msg" role="status"></div>
+  <p class="note">Files are 1:1 in mm. Red lines are cuts, inside holes first and the outer edge last.</p>
+<div class="stats" id="support"></div>
+</section>
+</main>
+<script src="support.js?v=1.0.0" data-app="stencil-maker"></script>
+<script src="trace.js?v=1.0.0"></script>
+<script>
+{
+const APP_VERSION = '1.0.0', $ = id => document.getElementById(id), INK = '#39ff6a';
+$('ver').textContent = 'v' + APP_VERSION;
+
+/* ---------- state ---------- */
+const DEF = { demo: 'owl', text: 'PAINT 2026', mode: 'stencil', frame: 0, layers: 1, t0: 128, t1: 100, t2: 70, t3: 40, detail: 0, smooth: 1, speck: 2, invert: 0, bridge: 3, supports: 2, minw: 1.5, style: 'auto', width: 300, margin: 20, kerf: 0.15, reg: 0, brush: 4, c0: '#c9c9c9', c1: '#8a8a8a', c2: '#4d4d4d', c3: '#101010' };
+const MODES = { stencil: ['spray stencil', 'Dark areas become holes for the paint. Loose middles are bridged to the sheet.'], cutout: ['cut-out', 'Dark areas become the part you keep. Loose pieces are bridged into one.'] };
+const STYLES = { auto: ['hidden', 'Short bridges, placed where they show least.'], vertical: ['vertical', 'Straight up and down, like stencil lettering.'], horizontal: ['horizontal', 'Straight across.'] };
+const VIEWS = { sheet: 'Sheet', over: 'Over picture', result: 'Result' };
+const TOOLS = { pan: ['Move', 'Drag to move, scroll to zoom. White bars are bridges.'], bridge: ['Add bridge', 'Drag a line across a gap to put a bridge there.'], ban: ['Remove bridge', 'Click a white bridge. If the part would come loose, a new one is made in another place.'], fill: ['Add material', 'Paint material back in.'], cut: ['Cut away', 'Paint areas to cut out. Anything that comes loose is bridged again.'] };
+let P = { ...DEF }, edits = [], view = 'sheet', layer = 0, tool = 'pan', fileName = null, src = null;
+try { const s = JSON.parse(localStorage.getItem('stencil-maker') || '{}'); for (const k in DEF) if (typeof s[k] === typeof DEF[k]) P[k] = s[k]; } catch (e) {}
+const check = () => { if (!MODES[P.mode]) P.mode = 'stencil'; if (!STYLES[P.style]) P.style = 'auto'; if (!DEMOS[P.demo]) P.demo = 'owl'; };
+
+/* ---------- samples, drawn here ---------- */
+const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); return [c, x]; };
+const DEMOS = {
+  owl() {
+    const [c, x] = canvasOf(900, 1000), K = '#111', el = (a, b, r, s, f, t = 0) => { x.fillStyle = f; x.beginPath(); x.ellipse(a, b, r, s, t, 0, 7); x.fill(); };
+    x.fillStyle = '#c4c4c4'; x.beginPath(); x.arc(450, 440, 400, 0, 7); x.fill();
+    x.fillStyle = K; x.beginPath(); x.moveTo(215, 130); x.quadraticCurveTo(330, 175, 450, 180); x.quadraticCurveTo(570, 175, 685, 130); x.quadraticCurveTo(715, 260, 700, 380); x.bezierCurveTo(770, 560, 700, 800, 450, 850); x.bezierCurveTo(200, 800, 130, 560, 200, 380); x.quadraticCurveTo(185, 260, 215, 130); x.fill();
+    for (const s of [-1, 1]) { const e = 450 + s * 112; el(e, 335, 104, 108, '#fff'); el(e, 335, 82, 86, K); el(e, 335, 62, 65, '#fff'); el(e, 335, 40, 42, K); el(e + 13, 320, 13, 13, '#fff'); }
+    x.fillStyle = '#fff'; x.beginPath(); x.moveTo(450, 370); x.lineTo(488, 420); x.lineTo(450, 492); x.lineTo(412, 420); x.fill();
+    x.lineWidth = 15; x.strokeStyle = '#fff'; x.lineCap = 'round';
+    for (let r = 0; r < 5; r++) { const n = 5 - (r % 2) - (r > 3 ? 1 : 0); for (let i = 0; i < n; i++) { x.beginPath(); x.arc(450 + (i - (n - 1) / 2) * 74, 530 + r * 56, 27, 0.25, Math.PI - 0.25); x.stroke(); } }
+    for (const s of [-1, 1]) { x.lineWidth = 13; x.beginPath(); x.moveTo(450 + s * 200, 470); x.quadraticCurveTo(450 + s * 265, 620, 450 + s * 150, 790); x.stroke(); }
+    x.fillStyle = K; x.beginPath(); x.moveTo(40, 850); x.quadraticCurveTo(300, 800, 460, 842); x.quadraticCurveTo(680, 880, 860, 800); x.lineTo(866, 834); x.quadraticCurveTo(690, 930, 460, 892); x.quadraticCurveTo(280, 850, 44, 896); x.fill();
+    for (const [a, b, t] of [[120, 800, -.6], [800, 760, -.8], [760, 900, .7], [190, 925, .7]]) { el(a, b, 52, 21, K, t); }
+    return c;
+  },
+  mountains() {
+    const [c, x] = canvasOf(1200, 850), ridge = (y, a, f, s) => { x.fillStyle = f; x.beginPath(); x.moveTo(0, 850); for (let i = 0; i <= 1200; i += 4) x.lineTo(i, y - a * (Math.abs(((i * .0042 + s) % 2) - 1) * 1.1 + Math.abs(((i * .011 + s * 3) % 2) - 1) * .38 + Math.abs(((i * .031 + s * 5) % 2) - 1) * .1)); x.lineTo(1200, 850); x.fill(); };
+    x.fillStyle = '#c8c8c8'; x.beginPath(); x.arc(820, 230, 150, 0, 7); x.fill(); x.fillStyle = '#fff'; for (const y of [250, 290, 326]) x.fillRect(640, y, 360, 9 + (y - 250) / 8);
+    ridge(560, 250, '#c0c0c0', .3); ridge(660, 210, '#7c7c7c', 1.2); ridge(800, 150, '#404040', .1);
+    x.fillStyle = '#0a0a0a'; x.beginPath(); x.moveTo(0, 850); for (let i = 0; i <= 1200; i += 20) x.lineTo(i, 785 + 14 * Math.sin(i / 120)); x.lineTo(1200, 850); x.fill();
+    for (const [a, s] of [[90, 1.25], [190, .9], [285, .65], [930, .75], [1030, 1.35], [1130, 1]]) for (let k = 0; k < 4; k++) { const y = 800 - s * (60 + k * 52), w = s * (78 - k * 16); x.beginPath(); x.moveTo(a, y - s * 82); x.lineTo(a + w, y + s * 24); x.lineTo(a - w, y + s * 24); x.fill(); x.fillRect(a - 8 * s, y, 16 * s, 90 * s); }
+    return c;
+  },
+  text() {
+    const lines = (P.text.trim() || 'TEXT').split(/\s+/), f = '900 260px "Arial Black",Impact,"Helvetica Neue",Arial,sans-serif', t = document.createElement('canvas').getContext('2d'); t.font = f;
+    const w = Math.max(...lines.map(l => t.measureText(l).width)) + 60, [c, x] = canvasOf(Math.ceil(w), lines.length * 250 + 50);
+    x.font = f; x.fillStyle = '#000'; x.textAlign = 'center'; x.textBaseline = 'middle'; lines.forEach((l, i) => x.fillText(l, w / 2, 160 + i * 250)); return c;
+  },
+};
+check();
+
+/* ---------- picture to grey ---------- */
+const LONG = 900; let raw = null, base = null, baseKey = '', pw = 0, ph = 0;
+function setPicture(c, auto) {
+  src = c; const k = LONG / Math.max(c.width, c.height); pw = Math.max(8, Math.round(c.width * k)); ph = Math.max(8, Math.round(c.height * k));
+  const [r, x] = canvasOf(pw, ph); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, pw, ph);
+  const d = x.getImageData(0, 0, pw, ph).data; raw = new Float32Array(pw * ph);
+  for (let i = 0; i < raw.length; i++) raw[i] = d[i * 4] * .299 + d[i * 4 + 1] * .587 + d[i * 4 + 2] * .114;
+  shown = r; baseKey = ''; cache.clear(); if (auto) { edits = []; autoThr(); } fit();
+}
+function autoThr() { Tracer.tones(grey(), nLayers()).forEach((t, i) => P['t' + i] = Math.max(5, Math.min(250, t))); }
+let shown = null; const cache = new Map();
+function grey() {
+  const key = [P.detail, P.smooth, P.invert].join(); if (key === baseKey) return base;
+  let g = P.invert ? raw.map(v => 255 - v) : Float32Array.from(raw);
+  if (P.detail) { const b = Tracer.boxBlur(g, pw, ph, Math.round(LONG * .045)), k = P.detail / 100; g = g.map((v, i) => Math.max(0, Math.min(255, v + (v - b[i]) * 2.2 * k + (128 - b[i]) * .7 * k))); }
+  base = Tracer.blur(g, pw, ph, P.smooth); baseKey = key; return base;
+}
+async function readFile(f) {
+  if (!f) return;
+  try {
+    const url = URL.createObjectURL(f), im = new Image(); im.src = url; await im.decode();
+    const w = im.naturalWidth || 900, h = im.naturalHeight || 900, k = Math.min(1, 1600 / Math.max(w, h)), [c, x] = canvasOf(Math.round(w * k), Math.round(h * k)); x.drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    fileName = f.name || 'picture'; setPicture(c, true); changed();
+  } catch (e) { say('That file could not be read as a picture. Try a JPG or PNG.'); }
+}
+
+/* ---------- tracing, in a worker when the browser allows it ---------- */
+let worker = null, jobs = new Map(), jid = 0;
+try { worker = new Worker('trace.js?v=' + APP_VERSION); worker.onmessage = e => { const j = jobs.get(e.data.id); jobs.delete(e.data.id); if (j) e.data.r ? j[0](e.data.r) : j[1](e.data.err); }; worker.onerror = () => { worker = null; const js = [...jobs.values()]; jobs.clear(); for (const j of js) j[2](); }; } catch (e) { worker = null; }
+function runTrace(g, w, h, o) {
+  const here = () => Tracer.trace(g, w, h, o);
+  if (!worker) return new Promise(r => setTimeout(() => r(here()), 20));
+  return new Promise((ok, no) => { const id = ++jid; jobs.set(id, [ok, no, () => ok(here())]); worker.postMessage({ id, g, w, h, o }); });
+}
+const nLayers = () => P.mode === 'stencil' ? P.layers : 1, framed = () => P.mode === 'stencil' || !!P.frame, mm = () => pw / P.width;
+const thrOf = i => P['t' + i];
+function optsOf(i) {
+  const s = mm();
+  return { dark: P.mode === 'stencil' ? 'cut' : 'keep', framed: framed(), margin: Math.min(40, Math.max(6, P.margin * s)), thr: thrOf(i), minArea: .785 * (P.speck * s) ** 2, minWidth: P.minw * s, bridge: P.bridge * s, supports: P.supports, style: P.style, kerf: P.kerf * s,
+    edits: edits.filter(e => e.layer === i).map(e => ({ type: e.type, r: e.r * s, pts: e.pts.map(p => [p[0] * pw, p[1] * pw]) })) };
+}
+async function sheet(i) {
+  const o = optsOf(i), key = JSON.stringify([o, P.detail, P.smooth, P.invert]); if (cache.has(key)) return cache.get(key);
+  const id = src, t = await runTrace(grey(), pw, ph, o), s = pw / P.width; if (id !== src) return null;
+  const q = p => p.map(v => [v[0] / s, v[1] / s]), W = P.width, H = ph / s, k = P.kerf / 2;
+  const r = { holes: t.holes.map(q), bridges: t.bridges.map(b => ({ ax: b.ax / s, ay: b.ay / s, bx: b.bx / s, by: b.by / s, edit: b.edit })), pieces: t.pieces, dropped: t.dropped, necks: t.necks, W, H };
+  if (framed()) {
+    const m = P.margin; r.outer = [[-m - k, -m - k], [W + m + k, -m - k], [W + m + k, H + m + k], [-m - k, H + m + k]]; r.box = [-m - k, -m - k, W + m + k, H + m + k];
+    if (P.reg && P.mode === 'stencil' && m >= 6) for (const [x, y] of [[-m / 2, -m / 2], [W + m / 2, -m / 2], [-m / 2, H + m / 2]]) r.holes.push(Array.from({ length: 48 }, (_, a) => [x + (1.5 - k) * Math.cos(-a * Math.PI / 24), y + (1.5 - k) * Math.sin(-a * Math.PI / 24)]));
+  } else if (t.outer) { r.outer = q(t.outer); const X = r.outer.map(p => p[0]), Y = r.outer.map(p => p[1]), mn = a => a.reduce((u, v) => Math.min(u, v)), mx = a => a.reduce((u, v) => Math.max(u, v)); r.box = [mn(X), mn(Y), mx(X), mx(Y)]; }
+  else { r.outer = null; r.box = [0, 0, W, H]; }
+  const len = p => p.reduce((a, v, i) => a + Math.hypot(v[0] - p[(i + 1) % p.length][0], v[1] - p[(i + 1) % p.length][1]), 0);
+  r.len = r.holes.reduce((a, p) => a + len(p), r.outer ? len(r.outer) : 0);
+  const d = new Path2D(), dh = new Path2D(), put = (D, p) => { p.forEach((v, i) => i ? D.lineTo(v[0], v[1]) : D.moveTo(v[0], v[1])); D.closePath(); };
+  if (r.outer) put(d, r.outer); for (const p of r.holes) { put(d, p); put(dh, p); } r.path = d; r.cut = dh;
+  if (cache.size > 24) cache.delete(cache.keys().next().value);
+  cache.set(key, r); return r;
+}
+let cur = null, all = [], tick = 0, timer = 0;
+function changed() { syncUI(); try { localStorage.setItem('stencil-maker', JSON.stringify(P)); } catch (e) {} clearTimeout(timer); $('busy').textContent = 'tracing...'; timer = setTimeout(work, 90); }
+let running = false, again = false;
+async function work() {
+  if (running) { again = true; return; } running = true;
+  try { do { again = false;
+    layer = Math.min(layer, nLayers() - 1); const a = view === 'result' ? [...Array(nLayers()).keys()] : [layer], out = [];
+    for (const i of a) { out[i] = await sheet(i); if (again) break; }
+    if (!again && out[layer]) { cur = out[layer]; all = out; $('busy').textContent = ''; report(); draw(); }
+  } while (again); } catch (e) { $('busy').textContent = ''; say('Tracing failed: ' + e); }
+  running = false;
+}
+function report() {
+  const r = cur, b = r.box, s = $('stats'), f = v => (Math.round(v * 10) / 10).toString(); s.textContent = '';
+  const line = (t, c) => { const d = document.createElement('div'); d.textContent = t; if (c) d.className = c; s.append(d); };
+  if (!r.outer) { line('Nothing left to cut. Move the threshold or press Invert.', 'warn'); }
+  else {
+    const n = r.bridges.length; line('One connected piece', 'ok');
+    line(`${r.pieces > 1 ? r.pieces - 1 + (r.pieces === 2 ? ' loose part' : ' loose parts') + ' held by ' : 'no loose parts, '}${n} bridge${n === 1 ? '' : 's'}${r.necks ? `, ${r.necks} weak spot${r.necks === 1 ? '' : 's'} thickened` : ''}${r.dropped ? `, ${r.dropped} speck${r.dropped === 1 ? '' : 's'} dropped` : ''}`);
+    line(`cut length ${(r.len / 1000).toFixed(2)} m, ${r.holes.length} hole${r.holes.length === 1 ? '' : 's'}`);
+    if (P.bridge < P.minw) line('Bridges are thinner than the thinnest material setting.', 'warn');
+    if (P.mode === 'stencil' && P.reg && P.margin < 6) line('Alignment holes need a border of 6 mm or more.', 'warn');
+  }
+  $('dims').textContent = `Sheet ${f(b[2] - b[0])} x ${f(b[3] - b[1])} mm`;
+  $('svg').disabled = $('dxf').disabled = $('dlall').disabled = !r.outer;
+}
+
+/* ---------- stage ---------- */
+const cv = $('cv'), ctx = cv.getContext('2d'); let Z = 1, ox = 0, oy = 0, stroke = null, auto = true;
+function fit() { auto = true; const w = cv.clientWidth, h = cv.clientHeight, m = framed() ? P.margin : 2, W = P.width + 2 * m, H = P.width * ph / pw + 2 * m; Z = Math.min((w - 40) / W, (h - 70) / H); ox = (w - P.width * Z) / 2; oy = (h - P.width * ph / pw * Z) / 2 + 8; }
+function draw() {
+  const D = Math.min(devicePixelRatio || 1, 2), w = cv.clientWidth, h = cv.clientHeight; if (cv.width !== Math.round(w * D) || cv.height !== Math.round(h * D)) { cv.width = Math.round(w * D); cv.height = Math.round(h * D); }
+  if (auto && pw) fit();
+  ctx.setTransform(D, 0, 0, D, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h); if (!cur) return;
+  ctx.translate(ox, oy); ctx.scale(Z, Z); const px = 1 / Z, r = cur;
+  if (view === 'result') {
+    const b = r.box; ctx.fillStyle = '#f1efe9'; ctx.fillRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+    if (P.mode === 'stencil') all.forEach((s, i) => { if (!s) return; ctx.save(); ctx.beginPath(); ctx.rect(0, 0, s.W, s.H); ctx.clip(); ctx.fillStyle = colour(i); ctx.fill(s.cut, 'evenodd'); ctx.restore(); });
+    else { ctx.fillStyle = '#111'; ctx.fill(r.path, 'evenodd'); }
+  } else {
+    if (view === 'over') { ctx.globalAlpha = .75; ctx.drawImage(shown, 0, 0, r.W, r.H); ctx.globalAlpha = 1; }
+    ctx.fillStyle = view === 'over' ? 'rgba(20,150,60,.42)' : '#0d5a24'; ctx.fill(r.path, 'evenodd');
+    ctx.save(); ctx.clip(r.path, 'evenodd'); ctx.strokeStyle = '#eafff0'; ctx.lineWidth = Math.max(P.bridge, 3 * px); for (const b of r.bridges) { ctx.beginPath(); ctx.moveTo(b.ax, b.ay); ctx.lineTo(b.bx, b.by); ctx.stroke(); } ctx.restore();
+    ctx.strokeStyle = view === 'over' ? '#00ff55' : INK; ctx.lineWidth = 1.3 * px; ctx.lineJoin = 'round'; ctx.stroke(r.path);
+  }
+  if (stroke) { const p = stroke.pts; ctx.strokeStyle = stroke.type === 'cut' ? 'rgba(0,0,0,.8)' : 'rgba(234,255,240,.8)'; ctx.lineCap = stroke.type === 'bridge' ? 'butt' : 'round'; ctx.lineWidth = stroke.type === 'bridge' ? P.bridge : P.brush * 1; ctx.beginPath(); ctx.moveTo(p[0][0] * P.width, p[0][1] * P.width); for (const q of p) ctx.lineTo(q[0] * P.width, q[1] * P.width + 1e-3); ctx.stroke(); ctx.lineCap = 'butt'; }
+  $('legend').textContent = view === 'result' ? (P.mode === 'stencil' ? 'painted result' : 'finished part') : nLayers() > 1 ? `layer ${layer + 1} of ${nLayers()}${layer ? '' : ', sprayed first'}` : '';
+}
+const colour = i => P['c' + (4 - nLayers() + i)];
+const spot = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left - ox) / Z, (e.clientY - b.top - oy) / Z]; };
+const nrm = p => [p[0] / P.width, p[1] / P.width];
+let drag = null; const fingers = new Map();
+cv.onpointerdown = e => {
+  cv.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (fingers.size === 2) { stroke = null; drag = null; draw(); return; }
+  if (tool === 'pan' || view === 'result' || e.button === 1) { drag = [e.clientX - ox, e.clientY - oy]; return; }
+  const p = spot(e); if (tool === 'ban') return removeAt(p);
+  stroke = { type: tool, layer, r: P.brush / 2, pts: [nrm(p)] }; draw();
+};
+cv.onpointermove = e => {
+  if (!fingers.has(e.pointerId)) return;
+  if (fingers.size === 2) { const [a, b] = [...fingers.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; fingers.set(e.pointerId, [e.clientX, e.clientY]); const [c, d] = [...fingers.values()], q = cv.getBoundingClientRect(), nx = (c[0] + d[0]) / 2, ny = (c[1] + d[1]) / 2; ox += nx - mx; oy += ny - my; zoom(Math.hypot(c[0] - d[0], c[1] - d[1]) / (d0 || 1), nx - q.left, ny - q.top); return; }
+  if (drag) { ox = e.clientX - drag[0]; oy = e.clientY - drag[1]; auto = false; draw(); return; }
+  if (!stroke) return; const p = nrm(spot(e)); if (stroke.type === 'bridge') stroke.pts[1] = p; else stroke.pts.push(p); draw();
+};
+cv.onpointerup = cv.onpointercancel = e => {
+  fingers.delete(e.pointerId); drag = null; if (!stroke) return; const s = stroke; stroke = null;
+  if (e.type === 'pointercancel' || (s.type === 'bridge' && (s.pts.length < 2 || Math.hypot(s.pts[0][0] - s.pts[1][0], s.pts[0][1] - s.pts[1][1]) * P.width * Z < 6))) { draw(); return; }
+  edits.push(s); changed();
+};
+function removeAt([x, y]) {
+  let best = null, bd = Math.max(P.bridge, 12 / Z);
+  for (const b of cur ? cur.bridges : []) { const dx = b.bx - b.ax, dy = b.by - b.ay, t = Math.max(0, Math.min(1, ((x - b.ax) * dx + (y - b.ay) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(b.ax + dx * t - x, b.ay + dy * t - y); if (d < bd) { bd = d; best = b; } }
+  if (!best) { say('No bridge there. Click on one of the white bars.'); return; }
+  if (best.edit != null) { let n = -1; edits.splice(edits.findIndex(e => e.layer === layer && ++n === best.edit), 1); }
+  else edits.push({ type: 'ban', layer, r: P.bridge * 3, pts: [nrm([(best.ax + best.bx) / 2, (best.ay + best.by) / 2])] });
+  changed();
+}
+function zoom(k, x = cv.clientWidth / 2, y = cv.clientHeight / 2) { const n = Math.max(.05, Math.min(80, Z * k)); k = n / Z; ox = x - (x - ox) * k; oy = y - (y - oy) * k; Z = n; auto = false; draw(); }
+cv.addEventListener('wheel', e => { e.preventDefault(); const b = cv.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016)), e.clientX - b.left, e.clientY - b.top); }, { passive: false });
+$('zin').onclick = () => zoom(1.4); $('zout').onclick = () => zoom(1 / 1.4); $('zfit').onclick = () => { fit(); draw(); };
+const ro = new ResizeObserver(() => draw()); ro.observe(cv);
+
+/* ---------- controls ---------- */
+function seg(id, list, get, set) { const el = $(id); el.innerHTML = Object.keys(list).map(k => `<button data-v="${k}">${Array.isArray(list[k]) ? list[k][0] : list[k]}</button>`).join(''); el.onclick = e => { const b = e.target.closest('button'); if (b) set(b.dataset.v); }; segs.push([el, get]); }
+const segs = [];
+seg('demo', { owl: 'owl', mountains: 'mountains', text: 'your text' }, () => fileName ? '' : P.demo, v => { P.demo = v; fileName = null; if (v === 'mountains') P.layers = Math.max(3, P.layers); setPicture(DEMOS[v](), true); changed(); });
+seg('mode', MODES, () => P.mode, v => { P.mode = v; auto = true; if (P.layers > 1) autoThr(); changed(); });
+seg('style', STYLES, () => P.style, v => { P.style = v; changed(); });
+seg('view', VIEWS, () => view, v => { view = v; changed(); });
+seg('tool', TOOLS, () => tool, v => { tool = v; if (view === 'result' && v !== 'pan') { view = 'sheet'; changed(); } else syncUI(); });
+$('layer').onclick = e => { const b = e.target.closest('button'); if (b) { layer = +b.dataset.v; if (view === 'result') view = 'sheet'; changed(); } };
+const sliders = [...document.querySelectorAll('input[data-k]')];
+const fmt = (v, u) => u === 'mm' ? v + ' mm' : u === 'mm2' ? v.toFixed(2) + ' mm' : u === '%' ? v + '%' : u === 'off' ? (v ? v + ' mm' : 'off') : u === 'off0' ? (v || 'off') : v;
+for (const s of sliders) { s.id = 'k-' + s.dataset.k; s.oninput = () => { P[s.dataset.k === 'thr' ? 't' + layer : s.dataset.k] = +s.value; if (s.dataset.k === 'layers') autoThr(); s.dataset.k === 'brush' ? syncUI() : changed(); }; }
+for (const k of ['frame', 'reg']) $(k).onchange = e => { P[k] = e.target.checked ? 1 : 0; changed(); };
+$('invert').onclick = () => { P.invert = P.invert ? 0 : 1; autoThr(); changed(); };
+$('auto').onclick = () => { autoThr(); changed(); };
+$('text').oninput = () => { P.text = $('text').value; if (!fileName && P.demo === 'text') { setPicture(DEMOS.text(), true); changed(); } };
+$('undo').onclick = () => { edits.pop(); changed(); }; $('clear').onclick = () => { edits = []; changed(); };
+addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'z' && edits.length && !(e.target.type === 'text')) { e.preventDefault(); $('undo').click(); } });
+$('cols').oninput = e => { P[e.target.dataset.c] = e.target.value; syncUI(); draw(); };
+function syncUI() {
+  layer = Math.min(layer, nLayers() - 1);
+  for (const s of sliders) { const v = s.dataset.k === 'thr' ? P['t' + layer] : P[s.dataset.k]; s.value = v; s.nextElementSibling.textContent = fmt(v, s.dataset.u); }
+  for (const [el, get] of segs) for (const b of el.children) b.setAttribute('aria-pressed', b.dataset.v === get());
+  for (const r of document.querySelectorAll('[data-show]')) r.classList.toggle('hide', r.dataset.show !== P.mode);
+  $('marginrow').classList.toggle('hide', !framed()); $('textrow').classList.toggle('hide', !!fileName || P.demo !== 'text'); $('brushrow').classList.toggle('hide', tool !== 'fill' && tool !== 'cut');
+  if ($('text').value !== P.text) $('text').value = P.text;
+  $('frame').checked = !!P.frame; $('reg').checked = !!P.reg; $('invert').setAttribute('aria-pressed', !!P.invert);
+  $('modehint').textContent = MODES[P.mode][1]; $('stylehint').textContent = STYLES[P.style][1]; $('toolhint').textContent = TOOLS[tool][1]; $('fname').textContent = fileName || 'or drop or paste one here';
+  $('undo').disabled = $('clear').disabled = !edits.length;
+  const n = nLayers();
+  $('layer').innerHTML = n > 1 ? Array.from({ length: n }, (_, i) => `<button data-v="${i}" aria-pressed="${i === layer && view !== 'result'}">Layer ${i + 1}</button>`).join('') : '';
+  if ($('cols').children.length !== n) $('cols').innerHTML = Array.from({ length: n }, (_, i) => `<label><input type="color"> ${n > 1 ? 'layer ' + (i + 1) : 'paint colour'}</label>`).join('');
+  [...$('cols').querySelectorAll('input')].forEach((c, i) => { c.dataset.c = 'c' + (4 - n + i); c.value = colour(i); });
+  $('dlall').classList.toggle('hide', n < 2); $('svg').textContent = n > 1 ? `SVG layer ${layer + 1}` : 'Download SVG'; $('dxf').textContent = n > 1 ? `DXF layer ${layer + 1}` : 'DXF';
+}
+$('file').onchange = e => { readFile(e.target.files[0]); e.target.value = ''; };
+$('drop').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } };
+addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('over'); }); addEventListener('dragleave', () => $('drop').classList.remove('over'));
+addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('over'); readFile(e.dataTransfer.files[0]); });
+addEventListener('paste', e => { const f = [...e.clipboardData.files].find(f => f.type.startsWith('image/')); if (f) readFile(f); });
+
+/* ---------- files ---------- */
+let sayT = 0; function say(t) { $('msg').textContent = t; clearTimeout(sayT); sayT = setTimeout(() => $('msg').textContent = '', 7000); }
+const n3 = v => +v.toFixed(3), rings = r => [...r.holes].sort((a, b) => a[0][0] + a[0][1] * .3 - b[0][0] - b[0][1] * .3).concat([r.outer]);
+function makeSVG(list) {
+  const gap = 10; let x = 0, H = 0, g = '';
+  list.forEach((r, i) => { const [x0, y0, x1, y1] = r.box; g += `<g id="${list.length > 1 ? 'layer-' + (i + 1) : 'cut'}" fill="none" stroke="#ff0000" stroke-width="0.1">\n` + rings(r).map(p => `<path d="M${p.map(v => n3(v[0] - x0 + x) + ' ' + n3(v[1] - y0)).join('L')}Z"/>`).join('\n') + '\n</g>\n'; x += x1 - x0 + gap; H = Math.max(H, y1 - y0); });
+  const W = n3(x - gap); return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${n3(H)}mm" viewBox="0 0 ${W} ${n3(H)}">\n${g}</svg>\n`;
+}
+function makeDXF(r) {
+  const [x0, , , y1] = r.box, o = ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES'];
+  for (const p of rings(r)) { o.push('0', 'POLYLINE', '8', 'CUT', '62', '1', '66', '1', '70', '1', '10', '0', '20', '0', '30', '0'); for (const v of p) o.push('0', 'VERTEX', '8', 'CUT', '10', n3(v[0] - x0), '20', n3(y1 - v[1]), '30', '0'); o.push('0', 'SEQEND', '8', 'CUT'); }
+  return o.concat('0', 'ENDSEC', '0', 'EOF').join('\r\n') + '\r\n';
+}
+async function save(filename, data, type) {
+  if (window.claude && typeof window.claude.use === 'function') {   // inside Claude files go through its downloads capability; elsewhere a normal download
+    const dl = await window.claude.use('downloads'); if (!dl) { say('Downloads are not available in this view.'); return; }
+    try { await dl.save({ filename, data }); say('Saved ' + filename); }
+    catch (e) { if (e && (e.code === 'rejected_extension' || e.code === 'extension_not_enabled') && !filename.endsWith('.txt')) { say('Claude does not save .dxf files directly. Remove ".txt" from the end of the name.'); return save(filename + '.txt', data); } say(e && e.code === 'declined' ? 'Not saved.' : 'Could not save: ' + (e && (e.code || e.message))); }
+    return;
+  }
+  const a = document.createElement('a'), u = URL.createObjectURL(new Blob([data], { type })); a.href = u; a.download = filename; document.body.append(a); a.click(); a.remove(); window.countDownload?.(); setTimeout(() => URL.revokeObjectURL(u), 2000);
+}
+const stem = () => (fileName || P.demo).replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{N} ._-]+/gu, '').trim() || 'stencil', name = i => `${stem()}-${P.mode}${nLayers() > 1 ? '-layer' + (i + 1) : ''}`;
+$('svg').onclick = async () => { const r = await sheet(layer); if (r) save(name(layer) + '.svg', makeSVG([r]), 'image/svg+xml'); };
+$('dxf').onclick = async () => { const r = await sheet(layer); if (r) save(name(layer) + '.dxf', makeDXF(r), 'application/dxf'); };
+$('dlall').onclick = async () => { const a = []; for (let i = 0; i < nLayers(); i++) a.push(await sheet(i)); if (a.every(r => r && r.outer)) save(stem() + '-all-layers.svg', makeSVG(a), 'image/svg+xml'); };
+
+/* ---------- start ---------- */
+const hot = window.claude && window.claude.hot;
+const keepState = () => ({ P, edits, fileName, layer, view, pic: fileName ? src.toDataURL('image/jpeg', .9) : null });
+async function start(s) {
+  if (s && s.P) { for (const k in DEF) if (typeof s.P[k] === typeof DEF[k]) P[k] = s.P[k]; check(); }
+  if (s && s.pic) { const im = new Image(); im.src = s.pic; await im.decode(); const [c, x] = canvasOf(im.width, im.height); x.drawImage(im, 0, 0); fileName = s.fileName; setPicture(c, false); }
+  else setPicture(DEMOS[P.demo](), !(s && s.P));
+  if (s && s.P) { edits = s.edits || []; layer = s.layer | 0; if (VIEWS[s.view]) view = s.view; }
+  changed();
+}
+hot?.snapshot?.(keepState);
+if (hot?.ready) hot.ready(start); else start(hot?.data);
+window.__app = { sheet, makeSVG, makeDXF, get P() { return P; }, get cur() { return cur; } };
+}
+</script>
+</body>
+</html>
